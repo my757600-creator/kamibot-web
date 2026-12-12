@@ -103,36 +103,6 @@
       return this.device.name;
     }
 
-    /** 이 브라우저가 로봇 고유 번호를 기억했다가 목록 없이 바로 연결할 수 있는지 */
-    static canRemember() { return !!(navigator.bluetooth && navigator.bluetooth.getDevices); }
-
-    /**
-     * 기억해 둔 로봇(고유 번호 id)에 목록 없이 바로 연결.
-     * 이름이 모두 "KamiBot Pi"로 같아도 id는 로봇마다 다름.
-     * 로봇이 꺼져 있거나 다른 노트북에 이미 연결돼 있으면 false
-     */
-    async connectRemembered(id, timeoutMs = 6000) {
-      if (!Kamibot.canRemember() || !id) return false;
-      const list = await navigator.bluetooth.getDevices();
-      const dev = list.find(d => d.id === id);
-      if (!dev) return false;
-      if (dev.watchAdvertisements) {
-        try {
-          await new Promise((resolve, reject) => {
-            const ac = new AbortController();
-            const t = setTimeout(() => { ac.abort(); reject(new Error('timeout')); }, timeoutMs);
-            dev.addEventListener('advertisementreceived', () => { clearTimeout(t); ac.abort(); resolve(); }, { once: true });
-            dev.watchAdvertisements({ signal: ac.signal }).catch(e => { clearTimeout(t); reject(e); });
-          });
-        } catch (e) { return false; }
-      }
-      if (this.device && this.device !== dev) this.device.removeEventListener('gattserverdisconnected', this._onDisconnected);
-      this.device = dev;
-      this.device.addEventListener('gattserverdisconnected', this._onDisconnected);
-      try { await this._setup(); } catch (e) { return false; }
-      return true;
-    }
-
     /** 끊긴 로봇에 목록 없이 바로 다시 연결 (같은 페이지에서 한 번 연결했던 로봇) */
     canReconnect() { return !!(this.device && !this.connected); }
 
@@ -205,6 +175,8 @@
       if (forget && dev) {
         dev.removeEventListener('gattserverdisconnected', this._onDisconnected);
         this.device = null;
+        // 브라우저에 남은 이 로봇 연결 허락도 지움 (노트북이 로봇을 기억하지 않게)
+        try { if (dev.forget) await dev.forget(); } catch (e) {}
       }
     }
 

@@ -7,7 +7,7 @@
   <meta name="description" content="설치 없이 브라우저에서 카미봇을 블록코딩으로 조종하는 웹 플랫폼">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/style.css?v=4">
+  <link rel="stylesheet" href="css/style.css?v=5">
 </head>
 <body>
   <header class="topbar">
@@ -20,7 +20,6 @@
       <button id="btnConnect" class="btn connect" title="블루투스로 카미봇 연결">
         <span class="dot"></span><span id="connectLabel">카미봇 연결</span>
       </button>
-      <button id="btnMyBot" class="chip chipbtn set hidden" title="누르면 기억을 지워요">📌 내 로봇 기억됨</button>
       <button id="btnFind" class="btn small hidden" title="연결된 로봇이 삐 소리를 내며 반짝여요">🔍 찾기</button>
       <span id="battery" class="chip hidden" title="배터리">🔋 <b>0</b></span>
     </div>
@@ -123,8 +122,7 @@
       <p>지금 <b>삐 소리를 내며 무지개색으로 반짝이는 로봇</b>이<br>연결된 카미봇이에요. 내 책상 위 로봇인가요?</p>
       <p class="hint">친구 로봇이 반짝이면 [아니에요]를 눌러 돌려주세요.<br>연결된 로봇은 다른 친구 목록에서 사라져요.</p>
       <div class="modalbtns">
-        <button class="btn run" id="cfRemember">맞아요! 기억하기</button>
-        <button class="btn" id="cfOnce">맞아요 (이번만)</button>
+        <button class="btn run" id="cfRemember">맞아요!</button>
         <button class="btn stop" id="cfWrong">아니에요, 다시 찾기</button>
       </div>
       <button class="btn small ghost" id="cfAgain">한 번 더 반짝이기</button>
@@ -137,8 +135,8 @@
   <script src="lib/blockly/javascript_compressed.js"></script>
   <script src="lib/blockly/python_compressed.js"></script>
   <script src="lib/blockly/msg/ko.js"></script>
-  <script src="js/kamibot.js?v=4"></script>
-  <script src="js/blocks.js?v=4"></script>
-  <script src="js/app.js?v=4"></script>
+  <script src="js/kamibot.js?v=5"></script>
+  <script src="js/blocks.js?v=5"></script>
+  <script src="js/app.js?v=5"></script>
 </body>
 </html>

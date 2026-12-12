@@ -142,27 +142,14 @@
 
   /* ---------------- 연결 ----------------
    * 카미봇은 이름이 모두 "KamiBot Pi"로 같아서 이름으로는 구분이 안 됨.
-   *  1) 처음: 목록에서 고르기 → 로봇이 무지개로 반짝 + 삐 → "이 로봇이 맞나요?"
-   *  2) 맞으면 로봇 고유 번호(id)를 이 노트북에 기억 → 다음부터 목록 없이 바로 연결
-   *  3) 연결된 로봇은 광고를 멈춰서 다른 친구 목록에서 사라짐
+   *  1) 목록에서 고르기 → 로봇이 무지개로 반짝 + 삐 → "이 로봇이 맞나요?"
+   *  2) 아니면 놓아주고 다시 목록
+   *  3) 노트북은 로봇을 기억하지 않음: 끊거나 페이지를 닫으면 연결 허락까지 지움
+   *     (수업 중 갑자기 끊긴 경우에만, 같은 화면 안에서 [다시 연결] 가능)
    */
   const btnConnect = $('#btnConnect');
-  const MYBOT_KEY = 'kamibot-web-mybot-id';
   if (!Kamibot.isSupported()) $('#unsupported').classList.remove('hidden');
-
-  const getMyBot = () => { try { return localStorage.getItem(MYBOT_KEY) || ''; } catch (e) { return ''; } };
-  function setMyBot(id) {
-    try { id ? localStorage.setItem(MYBOT_KEY, id) : localStorage.removeItem(MYBOT_KEY); } catch (e) {}
-    renderMyBot();
-  }
-  function renderMyBot() {
-    $('#btnMyBot').classList.toggle('hidden', !(Kamibot.canRemember() && getMyBot()));
-  }
-  renderMyBot();
-  if (!Kamibot.canRemember()) {
-    $('#cfRemember').textContent = '맞아요!';
-    $('#cfOnce').classList.add('hidden');
-  }
+  try { localStorage.removeItem('kamibot-web-mybot-id'); localStorage.removeItem('kamibot-web-mybot'); } catch (e) {}
 
   function setConnectLabel() {
     if (bot.connected) return;
@@ -173,24 +160,12 @@
   async function doConnect(showAll) {
     btnConnect.classList.add('busy');
     try {
-      // ① 이 페이지에서 연결했던 로봇이 끊긴 경우: 바로 다시 연결
+      // 수업 중 갑자기 끊긴 로봇: 같은 화면 안에서는 목록 없이 바로 다시 연결
       if (!showAll && bot.canReconnect()) {
         $('#connectLabel').textContent = '다시 연결 중…';
         await bot.reconnect();
         return;
       }
-      // ② 이 노트북이 기억하는 내 로봇: 목록 없이 바로 연결
-      const myId = getMyBot();
-      if (!showAll && myId && Kamibot.canRemember()) {
-        $('#connectLabel').textContent = '내 로봇 찾는 중…';
-        if (await bot.connectRemembered(myId)) {
-          toast('기억한 내 카미봇에 연결했어요');
-          bot.findMe();
-          return;
-        }
-        toast('기억한 로봇이 꺼져 있거나 다른 노트북에 연결돼 있어요. 목록에서 골라 주세요', true);
-      }
-      // ③ 목록에서 고르기
       $('#connectLabel').textContent = '목록에서 고르기…';
       await bot.connect({ showAll });
       askIsThisMine();
@@ -216,14 +191,7 @@
     $('#confirmModal').classList.remove('hidden');
     bot.findMe();
   }
-  $('#cfRemember').onclick = () => {
-    $('#confirmModal').classList.add('hidden');
-    if (Kamibot.canRemember() && bot.device) {
-      setMyBot(bot.device.id);
-      toast('이 노트북이 내 카미봇을 기억했어요. 다음부터는 바로 연결돼요');
-    }
-  };
-  $('#cfOnce').onclick = () => $('#confirmModal').classList.add('hidden');
+  $('#cfRemember').onclick = () => $('#confirmModal').classList.add('hidden');
   $('#cfAgain').onclick = () => bot.findMe();
   $('#cfWrong').onclick = async () => {
     $('#confirmModal').classList.add('hidden');
@@ -233,12 +201,6 @@
     setTimeout(() => doConnect(false), 600);
   };
   $('#btnFind').onclick = () => bot.findMe();
-  $('#btnMyBot').onclick = () => {
-    if (confirm('이 노트북이 기억한 카미봇을 지울까요?\n(다른 로봇을 쓸 때 지우세요)')) {
-      setMyBot('');
-      toast('기억을 지웠어요. 다음 연결 때 목록에서 골라 주세요');
-    }
-  };
 
   bot.addEventListener('connect', (e) => {
     btnConnect.classList.remove('busy');
@@ -253,6 +215,14 @@
     $('#battery').classList.add('hidden');
     $('#btnFind').classList.add('hidden');
     if (bot.canReconnect()) toast('연결이 끊어졌어요. [다시 연결]을 누르면 바로 붙어요', true);
+  });
+
+  // 페이지를 닫거나 새로고침하면 로봇을 놓아주고 연결 허락도 지움
+  window.addEventListener('pagehide', () => {
+    const dev = bot.device;
+    if (!dev) return;
+    try { if (dev.gatt.connected) { bot.stopAll(); dev.gatt.disconnect(); } } catch (e) {}
+    try { if (dev.forget) dev.forget(); } catch (e) {}
   });
 
   /* ---------------- 센서 표시 ---------------- */
@@ -404,6 +374,5 @@
     e.target.value = '';
   };
 
-  window.addEventListener('beforeunload', () => { if (bot.connected) bot.stopAll(); });
   updateCode();
 })();
