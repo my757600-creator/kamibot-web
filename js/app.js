@@ -110,21 +110,103 @@
   $('#btnRun').onclick = run;
   $('#btnStop').onclick = stop;
 
-  /* ---------------- 연결 ---------------- */
+  /* ---------------- 연결 ----------------
+   * 카미봇은 이름이 모두 "KamiBot Pi"로 같아서 이름으로는 구분이 안 됨.
+   *  1) 처음: 목록에서 고르기 → 로봇이 무지개로 반짝 + 삐 → "이 로봇이 맞나요?"
+   *  2) 맞으면 로봇 고유 번호(id)를 이 노트북에 기억 → 다음부터 목록 없이 바로 연결
+   *  3) 연결된 로봇은 광고를 멈춰서 다른 친구 목록에서 사라짐
+   */
   const btnConnect = $('#btnConnect');
+  const MYBOT_KEY = 'kamibot-web-mybot-id';
   if (!Kamibot.isSupported()) $('#unsupported').classList.remove('hidden');
 
-  btnConnect.onclick = async (ev) => {
-    if (bot.connected) { await bot.disconnect(); return; }
+  const getMyBot = () => { try { return localStorage.getItem(MYBOT_KEY) || ''; } catch (e) { return ''; } };
+  function setMyBot(id) {
+    try { id ? localStorage.setItem(MYBOT_KEY, id) : localStorage.removeItem(MYBOT_KEY); } catch (e) {}
+    renderMyBot();
+  }
+  function renderMyBot() {
+    $('#btnMyBot').classList.toggle('hidden', !(Kamibot.canRemember() && getMyBot()));
+  }
+  renderMyBot();
+  if (!Kamibot.canRemember()) {
+    $('#cfRemember').textContent = '맞아요!';
+    $('#cfOnce').classList.add('hidden');
+  }
+
+  function setConnectLabel() {
+    if (bot.connected) return;
+    $('#connectLabel').textContent = bot.canReconnect() ? '다시 연결' : '카미봇 연결';
+  }
+  function resetConnectBtn() { btnConnect.classList.remove('busy'); setConnectLabel(); }
+
+  async function doConnect(showAll) {
     btnConnect.classList.add('busy');
-    $('#connectLabel').textContent = '찾는 중…';
     try {
-      // Shift 를 누르고 클릭하면 주변 모든 블루투스 기기 표시
-      await bot.connect(ev.shiftKey);
+      // ① 이 페이지에서 연결했던 로봇이 끊긴 경우: 바로 다시 연결
+      if (!showAll && bot.canReconnect()) {
+        $('#connectLabel').textContent = '다시 연결 중…';
+        await bot.reconnect();
+        return;
+      }
+      // ② 이 노트북이 기억하는 내 로봇: 목록 없이 바로 연결
+      const myId = getMyBot();
+      if (!showAll && myId && Kamibot.canRemember()) {
+        $('#connectLabel').textContent = '내 로봇 찾는 중…';
+        if (await bot.connectRemembered(myId)) {
+          toast('기억한 내 카미봇에 연결했어요');
+          bot.findMe();
+          return;
+        }
+        toast('기억한 로봇이 꺼져 있거나 다른 노트북에 연결돼 있어요. 목록에서 골라 주세요', true);
+      }
+      // ③ 목록에서 고르기
+      $('#connectLabel').textContent = '목록에서 고르기…';
+      await bot.connect({ showAll });
+      askIsThisMine();
     } catch (e) {
-      btnConnect.classList.remove('busy');
-      $('#connectLabel').textContent = '카미봇 연결';
-      if (e.name !== 'NotFoundError') toast(e.message || '연결 실패', true);
+      resetConnectBtn();
+      if (e.name !== 'NotFoundError') toast((e.message || '연결 실패') + ' — 다시 눌러 보세요', true);
+    }
+  }
+
+  // 클릭: 연결 / 연결된 상태면 끊기.  Shift+클릭: 주변 모든 기기 보기
+  btnConnect.onclick = async (ev) => {
+    if (btnConnect.classList.contains('busy')) return;
+    if (bot.connected) {
+      if (confirm('카미봇 연결을 끊을까요?')) await bot.disconnect(true);
+      setConnectLabel();
+      return;
+    }
+    doConnect(ev.shiftKey);
+  };
+
+  // 연결 직후: 반짝이며 "이 로봇이 맞나요?"
+  function askIsThisMine() {
+    $('#confirmModal').classList.remove('hidden');
+    bot.findMe();
+  }
+  $('#cfRemember').onclick = () => {
+    $('#confirmModal').classList.add('hidden');
+    if (Kamibot.canRemember() && bot.device) {
+      setMyBot(bot.device.id);
+      toast('이 노트북이 내 카미봇을 기억했어요. 다음부터는 바로 연결돼요');
+    }
+  };
+  $('#cfOnce').onclick = () => $('#confirmModal').classList.add('hidden');
+  $('#cfAgain').onclick = () => bot.findMe();
+  $('#cfWrong').onclick = async () => {
+    $('#confirmModal').classList.add('hidden');
+    await bot.disconnect(true);           // 친구 로봇을 놓아주면 다시 목록에 나타남
+    setConnectLabel();
+    toast('친구 로봇을 놓아줬어요. 목록에서 다른 카미봇을 골라 보세요');
+    setTimeout(() => doConnect(false), 600);
+  };
+  $('#btnFind').onclick = () => bot.findMe();
+  $('#btnMyBot').onclick = () => {
+    if (confirm('이 노트북이 기억한 카미봇을 지울까요?\n(다른 로봇을 쓸 때 지우세요)')) {
+      setMyBot('');
+      toast('기억을 지웠어요. 다음 연결 때 목록에서 골라 주세요');
     }
   };
 
@@ -133,13 +215,14 @@
     btnConnect.classList.add('on');
     $('#connectLabel').textContent = e.detail.name + ' 연결됨';
     $('#battery').classList.remove('hidden');
-    toast('카미봇이 연결되었어요!');
+    $('#btnFind').classList.remove('hidden');
   });
   bot.addEventListener('disconnect', () => {
     btnConnect.classList.remove('on', 'busy');
-    $('#connectLabel').textContent = '카미봇 연결';
+    setConnectLabel();
     $('#battery').classList.add('hidden');
-    toast('연결이 끊어졌어요');
+    $('#btnFind').classList.add('hidden');
+    if (bot.canReconnect()) toast('연결이 끊어졌어요. [다시 연결]을 누르면 바로 붙어요', true);
   });
 
   /* ---------------- 센서 표시 ---------------- */
@@ -193,7 +276,7 @@
   const isTyping = () => /INPUT|TEXTAREA/.test(document.activeElement.tagName) || document.querySelector('.blocklyWidgetDiv input');
   const pressed = new Set();
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { stop(); return; }
+    if (e.key === 'Escape') { $$('.modal').forEach(m => m.classList.add('hidden')); stop(); return; }
     if (e.key === 'F5') { e.preventDefault(); run(); return; }
     if (!$('#tab-remote').classList.contains('active') || isTyping()) return;
     const dir = KEY_MAP[e.key];

@@ -112,6 +112,19 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.error { background: var(--stop); }
 
+/* 내 카미봇 / 확인 창 */
+.chipbtn { border: 1px dashed #b8c7ef; cursor: pointer; font-family: inherit; color: var(--text); max-width: 230px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chipbtn.set { background: #e6f8ef; border: 1px solid #9fdcbc; }
+.modal { position: fixed; inset: 0; background: #0f172a88; display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
+.modalbox { background: #fff; border-radius: 16px; padding: 24px 26px; width: min(460px, 100%); text-align: center; box-shadow: 0 20px 60px #0004; }
+.modalbox h3 { margin: 0 0 10px; font-size: 20px; }
+.modalbox p { font-size: 14.5px; line-height: 1.6; margin: 8px 0; }
+.botname { font-size: 26px !important; font-weight: 800; color: var(--primary); background: #eef3ff; border-radius: 12px; padding: 10px; letter-spacing: .5px; word-break: break-all; }
+.modalbtns { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.modalbtns .btn { padding: 11px; font-size: 15px; }
+.textinput { width: 100%; font-size: 18px; padding: 10px 12px; border: 2px solid var(--line); border-radius: 10px; margin: 8px 0 4px; font-family: inherit; text-align: center; }
+.textinput:focus { outline: none; border-color: var(--primary); }
+
 /* Blockly 카테고리 글자 */
 .blocklyTreeLabel { font-family: inherit !important; font-weight: 600; }
 

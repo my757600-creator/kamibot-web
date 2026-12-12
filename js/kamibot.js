@@ -68,27 +68,90 @@
     }
 
     /* ---------------- 연결 ---------------- */
-    async connect(showAll = false) {
+    /**
+     * 연결
+     * @param {object} o
+     *   o.showAll   : 주변 모든 블루투스 기기 표시
+     */
+    async connect(o = {}) {
       if (!Kamibot.isSupported()) {
         throw new Error('이 브라우저는 블루투스를 지원하지 않습니다. 크롬 또는 엣지(웨일)로 접속하세요.');
       }
-      const opts = showAll
-        ? { acceptAllDevices: true, optionalServices: [UUID.service1, UUID.service2] }
-        : {
-            filters: [
-              { services: [UUID.service1] },
-              { namePrefix: 'K' },
-              { namePrefix: 'k' },
-              { namePrefix: 'd' },
-              { namePrefix: '1' },
-            ],
-            optionalServices: [UUID.service1, UUID.service2],
-          };
-      this.device = await navigator.bluetooth.requestDevice(opts);
+      const optional = [UUID.service1, UUID.service2];
+      let opts;
+      if (o.showAll) {
+        opts = { acceptAllDevices: true, optionalServices: optional };
+      } else {
+        opts = {
+          filters: [
+            { services: [UUID.service1] },
+            { namePrefix: 'K' },
+            { namePrefix: 'k' },
+            { namePrefix: 'd' },
+            { namePrefix: '1' },
+          ],
+          optionalServices: optional,
+        };
+      }
+      const device = await navigator.bluetooth.requestDevice(opts);
+      if (this.device && this.device !== device) {
+        this.device.removeEventListener('gattserverdisconnected', this._onDisconnected);
+      }
+      this.device = device;
       this.device.addEventListener('gattserverdisconnected', this._onDisconnected);
-      this._emit('status', { text: '연결 중…' });
+      await this._setup();
+      return this.device.name;
+    }
 
-      this.server = await this.device.gatt.connect();
+    /** 이 브라우저가 로봇 고유 번호를 기억했다가 목록 없이 바로 연결할 수 있는지 */
+    static canRemember() { return !!(navigator.bluetooth && navigator.bluetooth.getDevices); }
+
+    /**
+     * 기억해 둔 로봇(고유 번호 id)에 목록 없이 바로 연결.
+     * 이름이 모두 "KamiBot Pi"로 같아도 id는 로봇마다 다름.
+     * 로봇이 꺼져 있거나 다른 노트북에 이미 연결돼 있으면 false
+     */
+    async connectRemembered(id, timeoutMs = 6000) {
+      if (!Kamibot.canRemember() || !id) return false;
+      const list = await navigator.bluetooth.getDevices();
+      const dev = list.find(d => d.id === id);
+      if (!dev) return false;
+      if (dev.watchAdvertisements) {
+        try {
+          await new Promise((resolve, reject) => {
+            const ac = new AbortController();
+            const t = setTimeout(() => { ac.abort(); reject(new Error('timeout')); }, timeoutMs);
+            dev.addEventListener('advertisementreceived', () => { clearTimeout(t); ac.abort(); resolve(); }, { once: true });
+            dev.watchAdvertisements({ signal: ac.signal }).catch(e => { clearTimeout(t); reject(e); });
+          });
+        } catch (e) { return false; }
+      }
+      if (this.device && this.device !== dev) this.device.removeEventListener('gattserverdisconnected', this._onDisconnected);
+      this.device = dev;
+      this.device.addEventListener('gattserverdisconnected', this._onDisconnected);
+      try { await this._setup(); } catch (e) { return false; }
+      return true;
+    }
+
+    /** 끊긴 로봇에 목록 없이 바로 다시 연결 (같은 페이지에서 한 번 연결했던 로봇) */
+    canReconnect() { return !!(this.device && !this.connected); }
+
+    async reconnect() {
+      if (!this.device) throw new Error('다시 연결할 카미봇이 없습니다');
+      await this._setup();
+      return this.device.name;
+    }
+
+    async _setup() {
+      this._emit('status', { text: '연결 중…' });
+      let lastErr;
+      for (let i = 0; i < 3; i++) {           // 교실처럼 기기가 많으면 첫 시도가 실패할 때가 있어 3번까지
+        try {
+          this.server = await this.device.gatt.connect();
+          break;
+        } catch (e) { lastErr = e; await this._sleep(700); }
+      }
+      if (!this.server || !this.device.gatt.connected) throw lastErr || new Error('연결 실패');
       let service;
       try {
         service = await this.server.getPrimaryService(UUID.service1);
@@ -97,11 +160,13 @@
       }
       this.txChar = await service.getCharacteristic(UUID.tx);
       this.rxChar = await service.getCharacteristic(UUID.rx);
+      this.rxChar.removeEventListener('characteristicvaluechanged', this._onNotify);
       await this.rxChar.startNotifications();
       this.rxChar.addEventListener('characteristicvaluechanged', this._onNotify);
 
       this.connected = true;
       this.stopped = false;
+      this._writeChain = Promise.resolve();
       this._emit('connect', { name: this.device.name || '카미봇' });
 
       // KamiBlock 접속 순서: 연결 LED → 펌웨어 확인 → 센서 알림 켜기
@@ -111,17 +176,40 @@
       await this._send(this._msg(0x09)); // 펌웨어 버전 요청 (응답이 오면 알림 켜기)
       await this._sleep(600);
       await this.enableNotification();   // 응답이 없어도 한 번 더 켜기
-      return this.device.name;
     }
 
-    async disconnect() {
+    /** 내 로봇 찾기: LED 무지개 반짝 + 삐 소리 (교실에서 어느 로봇인지 확인) */
+    async findMe() {
+      if (!this.connected) return;
+      this.stopped = false;
+      const colors = [[255, 0, 0], [255, 255, 0], [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255]];
+      try {
+        this._send(this._msg(0x0D, 0x00, 72, 3, 0, 0)); // 짧은 높은 삐
+        for (let k = 0; k < 2; k++) {
+          for (const c of colors) { await this.led(...c); await this._sleep(120); }
+        }
+        this._send(this._msg(0x0D, 0x00, 76, 3, 0, 0));
+        for (let k = 0; k < 3; k++) {
+          await this.led(255, 255, 255); await this._sleep(150);
+          await this.led(0, 0, 0); await this._sleep(150);
+        }
+        await this.led(0, 255, 0);
+      } catch (e) {}
+    }
+
+    async disconnect(forget = false) {
       try { await this.stopAll(); } catch (e) {}
-      if (this.device && this.device.gatt.connected) this.device.gatt.disconnect();
+      const dev = this.device;
+      if (dev && dev.gatt.connected) dev.gatt.disconnect();
       this._onDisconnected();
+      if (forget && dev) {
+        dev.removeEventListener('gattserverdisconnected', this._onDisconnected);
+        this.device = null;
+      }
     }
 
     _onDisconnected() {
-      if (!this.connected && !this.device) return;
+      if (!this.connected) return;
       this.connected = false;
       this.txChar = null;
       this.rxChar = null;

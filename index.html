@@ -20,6 +20,8 @@
       <button id="btnConnect" class="btn connect" title="블루투스로 카미봇 연결">
         <span class="dot"></span><span id="connectLabel">카미봇 연결</span>
       </button>
+      <button id="btnMyBot" class="chip chipbtn set hidden" title="누르면 기억을 지워요">📌 내 로봇 기억됨</button>
+      <button id="btnFind" class="btn small hidden" title="연결된 로봇이 삐 소리를 내며 반짝여요">🔍 찾기</button>
       <span id="battery" class="chip hidden" title="배터리">🔋 <b>0</b></span>
     </div>
 
@@ -113,6 +115,22 @@
   </main>
 
   <div id="toast" class="toast"></div>
+
+  <!-- 연결 확인 창 -->
+  <div id="confirmModal" class="modal hidden">
+    <div class="modalbox">
+      <h3>이 로봇이 맞나요?</h3>
+      <p>지금 <b>삐 소리를 내며 무지개색으로 반짝이는 로봇</b>이<br>연결된 카미봇이에요. 내 책상 위 로봇인가요?</p>
+      <p class="hint">친구 로봇이 반짝이면 [아니에요]를 눌러 돌려주세요.<br>연결된 로봇은 다른 친구 목록에서 사라져요.</p>
+      <div class="modalbtns">
+        <button class="btn run" id="cfRemember">맞아요! 기억하기</button>
+        <button class="btn" id="cfOnce">맞아요 (이번만)</button>
+        <button class="btn stop" id="cfWrong">아니에요, 다시 찾기</button>
+      </div>
+      <button class="btn small ghost" id="cfAgain">한 번 더 반짝이기</button>
+    </div>
+  </div>
+
 
   <script src="lib/blockly/blockly_compressed.js"></script>
   <script src="lib/blockly/blocks_compressed.js"></script>
