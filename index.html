@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>카미봇 웹 코딩</title>
+  <meta name="description" content="설치 없이 브라우저에서 카미봇을 블록코딩으로 조종하는 웹 플랫폼">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="img/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="img/icon.svg" alt="" class="logo">
+      <span>카미봇 <b>웹 코딩</b></span>
+    </div>
+
+    <div class="group">
+      <button id="btnConnect" class="btn connect" title="블루투스로 카미봇 연결">
+        <span class="dot"></span><span id="connectLabel">카미봇 연결</span>
+      </button>
+      <span id="battery" class="chip hidden" title="배터리">🔋 <b>0</b></span>
+    </div>
+
+    <div class="group">
+      <button id="btnRun" class="btn run" title="실행 (F5)">▶ 실행</button>
+      <button id="btnStop" class="btn stop" title="정지 (Esc)">■ 정지</button>
+    </div>
+
+    <div class="group right">
+      <button id="btnNew" class="btn ghost" title="새로 만들기">새로</button>
+      <button id="btnOpen" class="btn ghost" title="파일 열기">열기</button>
+      <button id="btnSave" class="btn ghost" title="파일로 저장">저장</button>
+      <button id="btnPanel" class="btn ghost" title="오른쪽 패널 열고 닫기">패널 ◧</button>
+      <input id="fileInput" type="file" accept=".json,.kamiweb" hidden>
+    </div>
+  </header>
+
+  <div id="unsupported" class="banner hidden">
+    이 브라우저는 블루투스 연결을 지원하지 않아요. <b>크롬, 엣지, 웨일</b>(PC·크롬북·안드로이드)로 접속해 주세요.
+    아이패드는 <b>Bluefy</b> 앱 브라우저로 열면 됩니다.
+  </div>
+
+  <main class="layout">
+    <div id="blocklyDiv"></div>
+
+    <aside id="panel" class="panel">
+      <nav class="tabs">
+        <button class="tab active" data-tab="remote">리모컨</button>
+        <button class="tab" data-tab="sensor">센서</button>
+        <button class="tab" data-tab="code">코드</button>
+      </nav>
+
+      <!-- 리모컨 -->
+      <section class="tabpage active" id="tab-remote">
+        <p class="hint">버튼을 누르고 있는 동안 움직여요. 키보드 방향키도 돼요.</p>
+        <div class="pad">
+          <span></span><button class="padbtn" data-move="forward">▲</button><span></span>
+          <button class="padbtn" data-move="left">◀</button>
+          <button class="padbtn stopbtn" data-move="stop">■</button>
+          <button class="padbtn" data-move="right">▶</button>
+          <span></span><button class="padbtn" data-move="backward">▼</button><span></span>
+        </div>
+        <label class="slider">속도 <input id="remoteSpeed" type="range" min="50" max="255" value="200"><b id="remoteSpeedVal">200</b></label>
+
+        <h4>머리</h4>
+        <div class="row">
+          <button class="btn small" data-head="left">↺ 왼쪽</button>
+          <button class="btn small" data-head="stop">멈춤</button>
+          <button class="btn small" data-head="right">오른쪽 ↻</button>
+        </div>
+
+        <h4>LED</h4>
+        <div id="swatches" class="swatches"></div>
+
+        <h4>소리</h4>
+        <div class="row">
+          <button class="btn small" id="btnBeep">삐!</button>
+          <button class="btn small" id="btnMelody">도레미</button>
+        </div>
+      </section>
+
+      <!-- 센서 -->
+      <section class="tabpage" id="tab-sensor">
+        <p class="hint">카미봇이 연결되면 센서 값이 실시간으로 바뀌어요.</p>
+        <table class="sensors">
+          <tbody>
+            <tr><th>배터리</th><td><div class="bar"><i id="s-battery"></i></div></td><td id="v-battery">-</td></tr>
+            <tr><th>왼쪽 근접</th><td><div class="bar"><i id="s-leftObject"></i></div></td><td id="v-leftObject">-</td></tr>
+            <tr><th>오른쪽 근접</th><td><div class="bar"><i id="s-rightObject"></i></div></td><td id="v-rightObject">-</td></tr>
+            <tr><th>왼쪽 바닥</th><td><div class="bar"><i id="s-leftLine"></i></div></td><td id="v-leftLine">-</td></tr>
+            <tr><th>가운데 바닥</th><td><div class="bar"><i id="s-centerLine"></i></div></td><td id="v-centerLine">-</td></tr>
+            <tr><th>오른쪽 바닥</th><td><div class="bar"><i id="s-rightLine"></i></div></td><td id="v-rightLine">-</td></tr>
+            <tr><th>색 센서</th><td colspan="2"><span id="colorChip" class="colorchip"></span> <b id="v-color">-</b></td></tr>
+            <tr><th>R / G / B</th><td colspan="2" id="v-rgb">-</td></tr>
+          </tbody>
+        </table>
+        <label class="check"><input type="checkbox" id="chkDebug"> 통신 기록을 개발자 도구(F12)에 표시</label>
+      </section>
+
+      <!-- 코드 -->
+      <section class="tabpage" id="tab-code">
+        <div class="row">
+          <button class="btn small seg active" data-lang="python">파이썬</button>
+          <button class="btn small seg" data-lang="js">자바스크립트</button>
+          <button class="btn small" id="btnCopy">복사</button>
+        </div>
+        <p class="hint">블록을 바꾸면 코드도 바로 바뀌어요. (보기용)</p>
+        <pre id="codeView"></pre>
+      </section>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="lib/blockly/blockly_compressed.js"></script>
+  <script src="lib/blockly/blocks_compressed.js"></script>
+  <script src="lib/blockly/javascript_compressed.js"></script>
+  <script src="lib/blockly/python_compressed.js"></script>
+  <script src="lib/blockly/msg/ko.js"></script>
+  <script src="js/kamibot.js"></script>
+  <script src="js/blocks.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
