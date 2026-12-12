@@ -18,6 +18,36 @@
     toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
   }
 
+  /* ---------------- 오른쪽 클릭 [복제]: 아래 연결된 블록까지 함께 (스크래치 방식) ---------------- */
+  function duplicateStack(block) {
+    const ws = block.workspace;
+    const state = Blockly.serialization.blocks.save(block, { addCoordinates: false, addNextBlocks: true, saveIds: false });
+    Blockly.Events.setGroup(true);
+    try {
+      const copy = Blockly.serialization.blocks.append(state, ws);
+      const from = block.getRelativeToSurfaceXY();
+      const to = copy.getRelativeToSurfaceXY();
+      copy.moveBy(from.x + 40 - to.x, from.y + 40 - to.y);
+      copy.select();
+    } finally {
+      Blockly.Events.setGroup(false);
+    }
+  }
+  const menuReg = Blockly.ContextMenuRegistry.registry;
+  if (menuReg.getItem('blockDuplicate')) menuReg.unregister('blockDuplicate');
+  menuReg.register({
+    id: 'blockDuplicate',
+    weight: 1,
+    scopeType: Blockly.ContextMenuRegistry.ScopeType.BLOCK,
+    displayText: () => '복제',
+    preconditionFn: (scope) => {
+      const b = scope.block;
+      if (b.isInFlyout || !b.isDeletable() || !b.isMovable()) return 'hidden';
+      return b.isDuplicatable() ? 'enabled' : 'disabled';
+    },
+    callback: (scope) => duplicateStack(scope.block),
+  });
+
   /* ---------------- 블록 작업공간 ---------------- */
   const workspace = Blockly.inject('blocklyDiv', {
     toolbox: window.KB_TOOLBOX,
