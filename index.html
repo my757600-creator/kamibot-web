@@ -7,7 +7,7 @@
   <meta name="description" content="설치 없이 브라우저에서 카미봇을 블록코딩으로 조종하는 웹 플랫폼">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="img/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
   <header class="topbar">
@@ -50,6 +50,7 @@
       <nav class="tabs">
         <button class="tab active" data-tab="remote">리모컨</button>
         <button class="tab" data-tab="sensor">센서</button>
+        <button class="tab" data-tab="cam">AI 카메라</button>
         <button class="tab" data-tab="code">코드</button>
       </nav>
 
@@ -100,6 +101,49 @@
         <label class="check"><input type="checkbox" id="chkDebug"> 통신 기록을 개발자 도구(F12)에 표시</label>
       </section>
 
+      <!-- AI 카메라 -->
+      <section class="tabpage" id="tab-cam">
+        <p class="hint">노트북 카메라로 <b>손동작</b>과 <b>얼굴</b>을 알아봐요. 영상은 이 노트북 안에서만 쓰이고 어디에도 보내지 않아요.</p>
+        <div class="row">
+          <button class="btn small seg2" data-cam="both">손+얼굴</button>
+          <button class="btn small seg2" data-cam="hand">손</button>
+          <button class="btn small seg2" data-cam="face">얼굴</button>
+          <button class="btn small stop" data-cam="off">끄기</button>
+        </div>
+        <p class="camstatus" id="camStatus">카메라 꺼짐</p>
+
+        <div class="camread">
+          <div class="bigicon" id="gIcon">🖐</div>
+          <div>
+            <div>손동작: <b id="gName">-</b></div>
+            <div>손가락: <b id="gFingers">-</b>개 · 위치 <b id="gPos">-</b></div>
+          </div>
+        </div>
+        <div class="camread">
+          <div class="bigicon" id="fIcon">🙂</div>
+          <div>
+            <div>얼굴: <b id="fSeen">-</b></div>
+            <div>표정: <b id="fExpr">-</b> · 기울기 <b id="fTilt">-</b></div>
+          </div>
+        </div>
+
+        <h4>카메라 리모컨 (코딩 없이 바로 조종)</h4>
+        <select id="camRemote" class="select">
+          <option value="off">끄기</option>
+          <option value="hand">✋ 손동작 리모컨</option>
+          <option value="face">🙂 얼굴 리모컨</option>
+        </select>
+        <div class="legend" id="legendHand">✋ 손바닥: 앞으로 (손을 왼쪽·오른쪽으로 옮기면 그쪽으로 돌기)<br>✌️ 브이: 뒤로 · ✊ 주먹: 멈춤 · 👍 엄지: 삐 소리</div>
+        <div class="legend hidden" id="legendFace">😮 입 벌리기: 앞으로 · 고개 기울이기: 그쪽으로 돌기<br>😀 웃으면 LED 초록 · 😌 눈 감으면 멈춤</div>
+
+        <h4>예제 불러오기</h4>
+        <div class="row">
+          <button class="btn small" data-example="hand">손동작으로 운전</button>
+          <button class="btn small" data-example="finger">손가락 수만큼 칸 이동</button>
+          <button class="btn small" data-example="face">표정 따라 LED</button>
+        </div>
+      </section>
+
       <!-- 코드 -->
       <section class="tabpage" id="tab-code">
         <div class="row">
@@ -112,6 +156,16 @@
       </section>
     </aside>
   </main>
+
+  <!-- 카메라 미리보기 (떠 있는 창) -->
+  <div id="camBox" class="cambox hidden">
+    <div class="cambar"><span>📷 AI 카메라 <small id="camFps"></small></span><button id="camClose" title="카메라 끄기">✕</button></div>
+    <div class="camview">
+      <video id="camVideo" playsinline muted></video>
+      <canvas id="camCanvas"></canvas>
+      <div class="camlabel" id="camLabel"></div>
+    </div>
+  </div>
 
   <div id="toast" class="toast"></div>
 
@@ -135,8 +189,9 @@
   <script src="lib/blockly/javascript_compressed.js"></script>
   <script src="lib/blockly/python_compressed.js"></script>
   <script src="lib/blockly/msg/ko.js"></script>
-  <script src="js/kamibot.js?v=5"></script>
-  <script src="js/blocks.js?v=5"></script>
-  <script src="js/app.js?v=5"></script>
+  <script src="js/kamibot.js?v=6"></script>
+  <script src="js/vision.js?v=6"></script>
+  <script src="js/blocks.js?v=6"></script>
+  <script src="js/app.js?v=6"></script>
 </body>
 </html>

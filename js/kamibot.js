@@ -160,8 +160,8 @@
         }
         this._send(this._msg(0x0D, 0x00, 76, 3, 0, 0));
         for (let k = 0; k < 3; k++) {
-          await this.led(255, 255, 255); await this._sleep(150);
-          await this.led(0, 0, 0); await this._sleep(150);
+          await this._send(this._msg(0x03, 0, 255, 255, 255)); await this._sleep(150);
+          await this._send(this._msg(0x03, 0, 0, 0, 0)); await this._sleep(150);
         }
         await this.led(0, 255, 0);
       } catch (e) {}
@@ -201,6 +201,7 @@
 
     _send(buf) {
       if (!this.connected || !this.txChar) return Promise.resolve();
+      if (!this._inDedup) this._lastKey = null;
       if (this.debug) console.log('[TX]', hex(buf));
       const ch = this.txChar;
       this._writeChain = this._writeChain
@@ -208,6 +209,16 @@
         .then(() => (ch.writeValueWithResponse ? ch.writeValueWithResponse(buf) : ch.writeValue(buf)))
         .catch(e => console.warn('BLE 쓰기 실패', e));
       return this._writeChain;
+    }
+
+    /** 같은 연속 명령(바퀴·LED·머리)이 무한 반복으로 쏟아지면 0.5초에 한 번만 보냄 */
+    _sendDedup(buf) {
+      const key = Array.from(buf).join(',');
+      const now = Date.now();
+      if (key === this._lastKey && now - this._lastAt < 500) return Promise.resolve();
+      this._lastKey = key; this._lastAt = now;
+      this._inDedup = true;
+      try { return this._send(buf); } finally { this._inDedup = false; }
     }
 
     _onNotify(ev) {
@@ -332,19 +343,19 @@
       let f = dir === 'forward';
       if (this.speed < 0) f = !f;
       const d = f ? 0 : 1;
-      await this._send(this._msg(0x02, 0x00, d, sp, d, sp));
+      await this._sendDedup(this._msg(0x02, 0x00, d, sp, d, sp));
     }
 
     async spinContinue(dir) {
       this._checkStop();
       const sp = Math.abs(this.speed);
       // 버퍼: [7]=오른쪽 방향, [8]=오른쪽 속도, [9]=왼쪽 방향, [10]=왼쪽 속도 (0 앞, 1 뒤, 2 정지)
-      if (dir === 'left') await this._send(this._msg(0x02, 0x00, 0, sp, 1, sp));
-      else await this._send(this._msg(0x02, 0x00, 1, sp, 0, sp));
+      if (dir === 'left') await this._sendDedup(this._msg(0x02, 0x00, 0, sp, 1, sp));
+      else await this._sendDedup(this._msg(0x02, 0x00, 1, sp, 0, sp));
     }
 
     async stop() {
-      await this._send(this._msg(0x02, 0x00, 2, 0, 2, 0));
+      await this._sendDedup(this._msg(0x02, 0x00, 2, 0, 2, 0));
     }
 
     async moveUnit(dir, value, unit) {
@@ -377,7 +388,7 @@
       const r = clamp(Math.round(right), -255, 255);
       this.leftWheelSpeed = l; this.rightWheelSpeed = r;
       const dir = v => (v > 0 ? 0 : v < 0 ? 1 : 2);
-      await this._send(this._msg(0x02, 0x00, dir(r), Math.abs(r), dir(l), Math.abs(l)));
+      await this._sendDedup(this._msg(0x02, 0x00, dir(r), Math.abs(r), dir(l), Math.abs(l)));
     }
 
     /* ---------------- 머리 ---------------- */
@@ -391,7 +402,7 @@
 
     async headContinue(dir) {
       this._checkStop();
-      await this._send(this._servo(0x00, 0xFF, 0xFF, dir === 'left' ? 0x02 : 0x01, this.headSpeed));
+      await this._sendDedup(this._servo(0x00, 0xFF, 0xFF, dir === 'left' ? 0x02 : 0x01, this.headSpeed));
     }
 
     async headTurn(dir, deg) {
@@ -411,7 +422,7 @@
     /* ---------------- LED ---------------- */
     async led(r, g, b) {
       this._checkStop();
-      await this._send(this._msg(0x03, 0x00, clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255)));
+      await this._sendDedup(this._msg(0x03, 0x00, clamp(r, 0, 255), clamp(g, 0, 255), clamp(b, 0, 255)));
     }
 
     /* ---------------- 그리기 ---------------- */

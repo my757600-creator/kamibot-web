@@ -12,7 +12,7 @@
 
   const C = {
     start: '#FFAB19', map: '#4C97FF', line: '#00A86B', move: '#3373CC',
-    head: '#9966FF', led: '#FF6680', draw: '#0FBD8C', sound: '#CF63CF', sensor: '#5CB1D6',
+    head: '#9966FF', led: '#FF6680', draw: '#0FBD8C', sound: '#CF63CF', sensor: '#5CB1D6', cam: '#0E9F9A',
   };
 
   const DIR_LR = [['왼쪽', 'left'], ['오른쪽', 'right']];
@@ -136,6 +136,30 @@
       args0: [{ type: 'field_dropdown', name: 'CH', options: [['빨강(R)', 'r'], ['초록(G)', 'g'], ['파랑(B)', 'b']] }],
       output: 'Number', colour: C.sensor },
     { type: 'kb_battery', message0: '배터리 값', output: 'Number', colour: C.sensor },
+
+    /* ---------- AI 카메라 (손·얼굴 인식) ---------- */
+    { type: 'kb_cam_start', message0: '📷 카메라 켜고 %1 인식 시작하기',
+      args0: [{ type: 'field_dropdown', name: 'MODE', options: [['손+얼굴', 'both'], ['손', 'hand'], ['얼굴', 'face']] }],
+      previousStatement: null, nextStatement: null, colour: C.cam, tooltip: '처음엔 AI 준비에 10~20초 걸려요' },
+    { type: 'kb_cam_stop', message0: '📷 카메라 끄기', previousStatement: null, nextStatement: null, colour: C.cam },
+    { type: 'kb_gesture_is', message0: '손동작이 %1 인가?',
+      args0: [{ type: 'field_dropdown', name: 'G', options: KBVision.GESTURES.map(g => [g.icon + ' ' + g.name, g.id]) }],
+      output: 'Boolean', colour: C.cam },
+    { type: 'kb_hand_seen', message0: '✋ 손이 보이는가?', output: 'Boolean', colour: C.cam },
+    { type: 'kb_fingers', message0: '펼친 손가락 수', output: 'Number', colour: C.cam, tooltip: '0 ~ 5' },
+    { type: 'kb_hand_pos', message0: '손의 %1 위치',
+      args0: [{ type: 'field_dropdown', name: 'A', options: [['좌우(x)', 'x'], ['위아래(y)', 'y']] }],
+      output: 'Number', colour: C.cam, tooltip: '화면 왼쪽·위 0 ~ 오른쪽·아래 100' },
+    { type: 'kb_gesture_name', message0: '손동작 이름', output: 'String', colour: C.cam },
+    { type: 'kb_face_seen', message0: '🙂 얼굴이 보이는가?', output: 'Boolean', colour: C.cam },
+    { type: 'kb_face_is', message0: '얼굴 표정이 %1 인가?',
+      args0: [{ type: 'field_dropdown', name: 'F', options: [['😀 웃음', 'smile'], ['😮 입 벌림', 'mouth'], ['😌 눈 감음', 'eyes']] }],
+      output: 'Boolean', colour: C.cam },
+    { type: 'kb_face_tilt', message0: '고개를 %1 으로 기울였는가?',
+      args0: [{ type: 'field_dropdown', name: 'D', options: DIR_LR }], output: 'Boolean', colour: C.cam },
+    { type: 'kb_face_pos', message0: '얼굴 %1 값',
+      args0: [{ type: 'field_dropdown', name: 'K', options: [['좌우(x)', 'x'], ['위아래(y)', 'y'], ['크기(가까움)', 'size'], ['기울기(도)', 'tilt']] }],
+      output: 'Number', colour: C.cam },
   ]);
 
   // 시작 블록 모양을 모자(hat) 모양으로
@@ -209,6 +233,21 @@
   J['kb_color_value'] = (b) => [`kb.colorValue(${q(b.getFieldValue('CH'))})`, JO.FUNCTION_CALL];
   J['kb_battery'] = () => ['kb.battery()', JO.FUNCTION_CALL];
 
+  J['kb_cam_start'] = (b) => `await kbv.start(${q(b.getFieldValue('MODE'))});\n`;
+  J['kb_cam_stop'] = () => `kbv.stop();\n`;
+  J['kb_gesture_is'] = (b) => [`kbv.isGesture(${q(b.getFieldValue('G'))})`, JO.FUNCTION_CALL];
+  J['kb_hand_seen'] = () => ['kbv.handSeen()', JO.FUNCTION_CALL];
+  J['kb_fingers'] = () => ['kbv.fingers()', JO.FUNCTION_CALL];
+  J['kb_hand_pos'] = (b) => [`kbv.handPos(${q(b.getFieldValue('A'))})`, JO.FUNCTION_CALL];
+  J['kb_gesture_name'] = () => ['kbv.gestureName()', JO.FUNCTION_CALL];
+  J['kb_face_seen'] = () => ['kbv.faceSeen()', JO.FUNCTION_CALL];
+  J['kb_face_is'] = (b) => [`kbv.faceIs(${q(b.getFieldValue('F'))})`, JO.FUNCTION_CALL];
+  J['kb_face_tilt'] = (b) => [`kbv.faceTilt(${q(b.getFieldValue('D'))})`, JO.FUNCTION_CALL];
+  J['kb_face_pos'] = (b) => {
+    const k = b.getFieldValue('K');
+    return [k === 'tilt' ? 'kbv.tilt()' : `kbv.facePos(${q(k)})`, JO.FUNCTION_CALL];
+  };
+
   // 함수(프로시저)를 async 로: 호출 앞에 await
   const origCallNo = J['procedures_callnoreturn'];
   J['procedures_callnoreturn'] = function (b, g) { return 'await ' + origCallNo.call(this, b, g); };
@@ -281,6 +320,21 @@
   P['kb_color_value'] = (b) => [`bot.color_${b.getFieldValue('CH')}`, PO.MEMBER];
   P['kb_battery'] = () => ['bot.battery', PO.MEMBER];
 
+  P['kb_cam_start'] = (b) => `cam.start('${b.getFieldValue('MODE')}')\n`;
+  P['kb_cam_stop'] = () => `cam.stop()\n`;
+  P['kb_gesture_is'] = (b) => {
+    const g = KBVision.GESTURES.find(x => x.id === b.getFieldValue('G'));
+    return [`cam.gesture == '${g.name}'`, PO.RELATIONAL];
+  };
+  P['kb_hand_seen'] = () => ['cam.hand_seen', PO.MEMBER];
+  P['kb_fingers'] = () => ['cam.fingers', PO.MEMBER];
+  P['kb_hand_pos'] = (b) => [`cam.hand_${b.getFieldValue('A')}`, PO.MEMBER];
+  P['kb_gesture_name'] = () => ['cam.gesture', PO.MEMBER];
+  P['kb_face_seen'] = () => ['cam.face_seen', PO.MEMBER];
+  P['kb_face_is'] = (b) => [`cam.${{ smile: 'is_smiling', mouth: 'is_mouth_open', eyes: 'is_eyes_closed' }[b.getFieldValue('F')]}`, PO.MEMBER];
+  P['kb_face_tilt'] = (b) => [`cam.tilt_${b.getFieldValue('D')}`, PO.MEMBER];
+  P['kb_face_pos'] = (b) => [`cam.face_${b.getFieldValue('K')}`, PO.MEMBER];
+
   /* ===================== 도구 상자 ===================== */
   const N = (n) => ({ shadow: { type: 'math_number', fields: { NUM: n } } });
   const blk = (type, inputs) => (inputs ? { kind: 'block', type, inputs } : { kind: 'block', type });
@@ -324,6 +378,14 @@
       { kind: 'category', name: '센서', colour: C.sensor, contents: [
         blk('kb_obstacle'), blk('kb_color_is'), blk('kb_proximity'), blk('kb_floor'),
         blk('kb_color_value'), blk('kb_battery'),
+      ] },
+      { kind: 'category', name: 'AI 카메라', colour: C.cam, contents: [
+        { kind: 'label', text: '노트북 카메라로 손동작·얼굴을 알아봐요' },
+        blk('kb_cam_start'), blk('kb_cam_stop'),
+        { kind: 'label', text: '손 인식' },
+        blk('kb_gesture_is'), blk('kb_hand_seen'), blk('kb_fingers'), blk('kb_hand_pos'), blk('kb_gesture_name'),
+        { kind: 'label', text: '얼굴 인식' },
+        blk('kb_face_seen'), blk('kb_face_is'), blk('kb_face_tilt'), blk('kb_face_pos'),
       ] },
       { kind: 'sep' },
       { kind: 'category', name: '판단', categorystyle: 'logic_category', contents: [
@@ -374,7 +436,8 @@
     // 보기용 파이썬
     python(ws) {
       let code = PY.workspaceToCode(ws);
-      return 'from kamibot import Kamibot\nbot = Kamibot()\n\n' + code;
+      const head = 'from kamibot import Kamibot\nbot = Kamibot()\n' + (code.includes('cam.') ? 'from kamibot import AICamera\ncam = AICamera()\n' : '');
+      return head + '\n' + code;
     },
 
     // 보기용 자바스크립트 (하이라이트 코드 없이)

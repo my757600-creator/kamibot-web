@@ -6,6 +6,8 @@
   const STORAGE_KEY = 'kamibot-web-project';
   const bot = new Kamibot();
   window.bot = bot; // 개발자 도구에서 테스트용
+  const vision = new KBVision();
+  window.kbVision = vision;
 
   /* ---------------- 알림 ---------------- */
   let toastTimer;
@@ -118,8 +120,8 @@
     };
     const stopAll = async () => { await stop(); throw new Kamibot.StopError(); };
     try {
-      const fn = new AsyncFunction('kb', '__trap', '__hl', '__stopAll', code);
-      await fn(bot, trap, hl, stopAll);
+      const fn = new AsyncFunction('kb', 'kbv', '__trap', '__hl', '__stopAll', code);
+      await fn(bot, vision, trap, hl, stopAll);
     } catch (e) {
       if (!(e instanceof Kamibot.StopError) && e.message !== 'STOP') {
         console.error(e, '\n' + code);
@@ -316,6 +318,183 @@
     bot.begin();
     try { for (const n of [60, 62, 64, 65, 67]) await bot.note(n, 0.5); } catch (e) {}
   };
+
+  /* ---------------- AI 카메라 ---------------- */
+  vision.video = $('#camVideo');
+  vision.canvas = $('#camCanvas');
+  const camBox = $('#camBox');
+
+  vision.addEventListener('status', (e) => { $('#camStatus').textContent = e.detail.text; });
+  vision.addEventListener('start', (e) => {
+    camBox.classList.remove('hidden');
+    $$('.seg2').forEach(b => b.classList.toggle('active', b.dataset.cam === e.detail.mode));
+  });
+  vision.addEventListener('stop', () => {
+    camBox.classList.add('hidden');
+    $$('.seg2').forEach(b => b.classList.remove('active'));
+    $('#camStatus').textContent = '카메라 꺼짐';
+    $('#camRemote').value = 'off'; showLegend();
+    remoteLast = '';
+  });
+
+  async function camStart(mode) {
+    try { await vision.start(mode); }
+    catch (e) {
+      console.error(e);
+      const msg = e.name === 'NotAllowedError' ? '카메라 사용을 허용해 주세요 (주소창 왼쪽 자물쇠 → 카메라 허용)'
+        : e.name === 'NotFoundError' ? '카메라를 찾지 못했어요' : 'AI 카메라를 켜지 못했어요: ' + (e.message || e);
+      toast(msg, true);
+      $('#camStatus').textContent = msg;
+      throw e;
+    }
+  }
+  $$('[data-cam]').forEach(b => b.onclick = () => {
+    if (b.dataset.cam === 'off') vision.stop(); else camStart(b.dataset.cam).catch(() => {});
+  });
+  $('#camClose').onclick = () => vision.stop();
+
+  // 떠 있는 카메라 창 끌어서 옮기기
+  (function dragBox() {
+    const bar = camBox.querySelector('.cambar');
+    let sx, sy, ox, oy, on = false;
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.target.tagName === 'BUTTON') return;
+      on = true; sx = e.clientX; sy = e.clientY;
+      const r = camBox.getBoundingClientRect(); ox = r.left; oy = r.top;
+      bar.setPointerCapture(e.pointerId);
+    });
+    bar.addEventListener('pointermove', (e) => {
+      if (!on) return;
+      camBox.style.left = Math.max(0, ox + e.clientX - sx) + 'px';
+      camBox.style.top = Math.max(0, oy + e.clientY - sy) + 'px';
+      camBox.style.bottom = 'auto';
+    });
+    bar.addEventListener('pointerup', () => { on = false; });
+  })();
+
+  const G_ICON = Object.fromEntries(KBVision.GESTURES.map(g => [g.id, g.icon]));
+  vision.addEventListener('update', (e) => {
+    const s = e.detail;
+    $('#gIcon').textContent = s.handSeen ? (G_ICON[s.gesture] || '🖐') : '·';
+    $('#gName').textContent = s.handSeen ? s.gestureName : '손이 안 보여요';
+    $('#gFingers').textContent = s.handSeen ? s.fingers : '-';
+    $('#gPos').textContent = s.handSeen ? `${s.handX}, ${s.handY}` : '-';
+    const expr = !s.faceSeen ? '-' : [s.smile && '웃음', s.mouthOpen && '입 벌림', s.eyesClosed && '눈 감음'].filter(Boolean).join(', ') || '보통';
+    $('#fIcon').textContent = !s.faceSeen ? '·' : s.smile ? '😀' : s.mouthOpen ? '😮' : s.eyesClosed ? '😌' : '🙂';
+    $('#fSeen').textContent = s.faceSeen ? `보여요 (크기 ${s.faceSize})` : '안 보여요';
+    $('#fExpr').textContent = expr;
+    $('#fTilt').textContent = s.faceSeen ? s.tilt + '°' : '-';
+    const parts = [];
+    if (vision.mode.hand) parts.push(s.handSeen ? `${G_ICON[s.gesture] || '🖐'} ${s.gestureName} · 손가락 ${s.fingers}` : '손 없음');
+    if (vision.mode.face) parts.push(s.faceSeen ? `🙂 ${expr}` : '얼굴 없음');
+    $('#camLabel').textContent = parts.join('  |  ');
+    $('#camFps').textContent = vision.fps ? vision.fps + 'fps' : '';
+    remoteTick(s);
+  });
+
+  /* 카메라 리모컨: 코딩 없이 손동작·얼굴로 바로 조종 */
+  let remoteLast = '', remoteLastAt = 0;
+  function showLegend() {
+    const m = $('#camRemote').value;
+    $('#legendHand').classList.toggle('hidden', m === 'face');
+    $('#legendFace').classList.toggle('hidden', m !== 'face');
+  }
+  $('#camRemote').onchange = async () => {
+    const m = $('#camRemote').value;
+    showLegend();
+    remoteLast = '';
+    if (m === 'off') { if (bot.connected) { bot.begin(); bot.stop().catch(() => {}); } return; }
+    if (!bot.connected) toast('카미봇을 연결하면 움직여요');
+    if (running) toast('블록 실행 중에는 리모컨이 쉬어요');
+    const need = m === 'hand' ? 'hand' : 'face';
+    if (!vision.running || !vision.mode[need]) {
+      try { await camStart(vision.running ? 'both' : need); } catch (e) { $('#camRemote').value = 'off'; showLegend(); }
+    }
+  };
+
+  function remoteTick(s) {
+    const m = $('#camRemote').value;
+    if (m === 'off' || running || !bot.connected) return;
+    const sp = Number($('#remoteSpeed').value) || 200;
+    let cmd = 'stop';
+    if (m === 'hand') {
+      if (!s.handSeen) cmd = 'stop';
+      else if (s.gesture === 'Open_Palm') cmd = s.handX < 33 ? 'left' : s.handX > 67 ? 'right' : 'forward';
+      else if (s.gesture === 'Victory') cmd = 'backward';
+      else if (s.gesture === 'Thumb_Up') cmd = 'beep';
+      else if (s.gesture === 'Closed_Fist') cmd = 'stop';
+      else cmd = remoteLast === 'beep' ? 'stop' : (remoteLast || 'stop');
+    } else {
+      if (!s.faceSeen || s.eyesClosed) cmd = 'stop';
+      else if (s.tilt < -12) cmd = 'left';
+      else if (s.tilt > 12) cmd = 'right';
+      else if (s.mouthOpen) cmd = 'forward';
+      else cmd = 'stop';
+      const smileKey = s.faceSeen && s.smile ? 'smile' : 'nosmile';
+      if (smileKey !== remoteTick._smile) {
+        remoteTick._smile = smileKey;
+        bot.begin();
+        bot.led(...(smileKey === 'smile' ? [0, 255, 0] : [255, 0, 0])).catch(() => {});
+      }
+    }
+    const now = performance.now();
+    if (cmd === remoteLast && now - remoteLastAt < 1500) return;  // 같은 명령은 1.5초마다만 다시 보냄
+    if (cmd === 'beep' && remoteLast === 'beep') return;
+    remoteLast = cmd; remoteLastAt = now;
+    bot.begin();
+    const map = { forward: [sp, sp], backward: [-sp, -sp], left: [-sp * 0.5, sp * 0.5], right: [sp * 0.5, -sp * 0.5], stop: [0, 0] };
+    if (cmd === 'beep') { bot.wheels(0, 0).then(() => bot.beep(0.2)).catch(() => {}); return; }
+    bot.wheels(...map[cmd]).catch(() => {});
+  }
+
+  /* 예제 */
+  const N_ = (n) => ({ shadow: { type: 'math_number', fields: { NUM: n } } });
+  const chain = (arr) => { for (let i = 0; i < arr.length - 1; i++) arr[i].next = { block: arr[i + 1] }; return arr[0]; };
+  const ifBlock = (cond, doBlocks, elseIfs = []) => {
+    const b = { type: 'controls_if', extraState: elseIfs.length ? { elseIfCount: elseIfs.length } : undefined,
+      inputs: { IF0: { block: cond }, DO0: { block: chain(doBlocks) } } };
+    elseIfs.forEach(([c, d], i) => { b.inputs['IF' + (i + 1)] = { block: c }; b.inputs['DO' + (i + 1)] = { block: chain(d) }; });
+    if (!b.extraState) delete b.extraState;
+    return b;
+  };
+  const gest = (g) => ({ type: 'kb_gesture_is', fields: { G: g } });
+  const EXAMPLES = {
+    hand: () => chain([
+      { type: 'kb_start', x: 40, y: 40 },
+      { type: 'kb_cam_start', fields: { MODE: 'hand' } },
+      { type: 'kb_set_speed', inputs: { V: N_(150) } },
+      { type: 'kb_forever', inputs: { DO: { block: ifBlock(gest('Open_Palm'), [{ type: 'kb_move_continue', fields: { DIR: 'forward' } }], [
+        [gest('Victory'), [{ type: 'kb_move_continue', fields: { DIR: 'backward' } }]],
+        [gest('Pointing_Up'), [{ type: 'kb_spin_continue', fields: { DIR: 'left' } }]],
+        [gest('ILoveYou'), [{ type: 'kb_spin_continue', fields: { DIR: 'right' } }]],
+        [gest('Closed_Fist'), [{ type: 'kb_stop' }]],
+      ]) } } },
+    ]),
+    finger: () => chain([
+      { type: 'kb_start', x: 40, y: 40 },
+      { type: 'kb_cam_start', fields: { MODE: 'hand' } },
+      { type: 'kb_forever', inputs: { DO: { block: ifBlock(gest('Thumb_Up'), [
+        { type: 'kb_beep' },
+        { type: 'kb_wait', inputs: { SEC: N_(2) } },
+        { type: 'kb_block_move', fields: { DIR: 'forward' }, inputs: { N: { shadow: { type: 'math_number', fields: { NUM: 1 } }, block: { type: 'kb_fingers' } } } },
+      ]) } } },
+    ]),
+    face: () => chain([
+      { type: 'kb_start', x: 40, y: 40 },
+      { type: 'kb_cam_start', fields: { MODE: 'face' } },
+      { type: 'kb_forever', inputs: { DO: { block: ifBlock({ type: 'kb_face_is', fields: { F: 'smile' } }, [{ type: 'kb_led8', fields: { C: '4' } }], [
+        [{ type: 'kb_face_is', fields: { F: 'mouth' } }, [{ type: 'kb_led8', fields: { C: '3' } }, { type: 'kb_beep' }]],
+        [{ type: 'kb_face_tilt', fields: { D: 'left' } }, [{ type: 'kb_head_turn', fields: { DIR: 'left' }, inputs: { V: N_(30) } }]],
+        [{ type: 'kb_face_tilt', fields: { D: 'right' } }, [{ type: 'kb_head_turn', fields: { DIR: 'right' }, inputs: { V: N_(30) } }]],
+        [{ type: 'logic_negate', inputs: { BOOL: { block: { type: 'kb_face_seen' } } } }, [{ type: 'kb_led_off' }]],
+      ]) } } },
+    ]),
+  };
+  $$('[data-example]').forEach(b => b.onclick = () => {
+    if (!confirm('지금 블록을 지우고 예제를 불러올까요?')) return;
+    loadProject({ blocks: { languageVersion: 0, blocks: [EXAMPLES[b.dataset.example]()] } });
+    toast('예제를 불러왔어요. ▶ 실행을 눌러 보세요');
+  });
 
   /* ---------------- 코드 보기 ---------------- */
   let codeLang = 'python';
